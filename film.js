@@ -1,5 +1,7 @@
 // The filming page. The script arrives in the link after "#" (Floy: shared/shots.mjs)
 // and never leaves the phone. One shot at a time: line up, film, keep or redo.
+import { listener, judgeTake, noisyRoom } from "./sound.js";
+import { sender } from "./send.js";
 const $ = (id) => document.getElementById(id);
 const PAGES = ["intro", "stage", "end", "trouble"];
 const page = (id) => { for (const p of PAGES) $(p).hidden = p !== id; if (id !== "stage") scrollTo(0, 0); };
@@ -8,7 +10,8 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const TYPES = ["video/mp4;codecs=avc1.64002A,mp4a.40.2", "video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"];
 
-let id = "", shots = [], title = "", takes = [];           // takes[i] = { blob, seconds, type, skipped }
+let id = "", shots = [], title = "", takes = [], back = null, post = null;   // takes[i] = { blob, seconds, type, when, heard } or { skipped }
+const ear = listener();
 let at = 0, state = "", side = "user", stream = null, recorder = null, latest = null, url = "", started = 0, ticker = 0, awake = null;
 
 // ---------- the script in the link ----------
@@ -17,7 +20,7 @@ async function unpack(code) {
   if (!m) throw new Error("no script");
   const bytes = Uint8Array.from(atob(m[1].replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
   const d = JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text());
-  return { title: String(d.t || "Your video"), shots: (d.s || []).map((s) => (s[0] === "b" ? { broll: true, text: String(s[1]), seconds: Number(s[2]) || 5, me: Boolean(s[3]) } : { text: String(s[1]) })).filter((s) => s.text) };
+  return { back: Array.isArray(d.u) && /^[\w-]{20,}$/.test(d.u[0]) ? { base: `https://script.google.com/macros/s/${d.u[0]}/exec`, key: String(d.u[1]) } : null, title: String(d.t || "Your video"), shots: (d.s || []).map((s) => (s[0] === "b" ? { broll: true, text: String(s[1]), seconds: Number(s[2]) || 5, me: Boolean(s[3]) } : { text: String(s[1]) })).filter((s) => s.text) };
 }
 
 // ---------- kept takes, on this phone until they are saved ----------
@@ -42,7 +45,7 @@ const store = {
 };
 
 // ---------- the camera ----------
-function stopCamera() { stream?.getTracks().forEach((t) => t.stop()); stream = null; $("live").srcObject = null; }
+function stopCamera() { ear.off(); stream?.getTracks().forEach((t) => t.stop()); stream = null; $("live").srcObject = null; }
 let asked = 0;
 async function startCamera() {
   const mine = ++asked;
@@ -59,6 +62,7 @@ async function startCamera() {
   s.getVideoTracks()[0].onended = () => { if (stream === s && state === "ready") line(); };
   $("live").classList.toggle("mirror", side === "user");
   $("live").srcObject = s;
+  try { ear.attach(s); } catch (err) { console.error("sound:", err); }
   await $("live").play().catch(() => {});
   return true;
 }
@@ -80,6 +84,7 @@ setInterval(() => {
   if (state !== "ready" || shots[at].broll || !check || !v.videoWidth || v.paused) return;
   let j;
   try { j = check.judge(check.measure(v, v.videoWidth, v.videoHeight)); } catch (err) { console.error("check:", err); check = null; checkFailed = true; return talkNote(); }
+  if (j.ok && noisyRoom(ear.room())) j = { ok: false, head: "It’s noisy here", sub: "Turn off the fan or find a quieter spot" };
   if (j.head === lastHead && j.head !== shown) { shown = j.head; note(j.head, j.sub, j.ok ? "good" : "bad"); }   // the same answer twice, so it doesn't flicker
   lastHead = j.head;
 }, 300);
@@ -137,6 +142,7 @@ async function film() {
   } catch (err) { return trouble(Object.assign(err, { head: "Filming didn’t start" }), () => line()); }
   started = performance.now();
   state = "filming";
+  ear.start();
   $("stage").classList.add("filming");
   $("rec").setAttribute("aria-label", "Stop");
   $("clock").textContent = "0:00";
@@ -152,18 +158,17 @@ function review(parts, seconds) {
   clearInterval(ticker);
   $("stage").classList.remove("filming");
   const type = (recorder.mimeType || parts[0]?.type || "video/mp4").split(";")[0], blob = new Blob(parts, { type });
-  const wasMine = side === "user";
+  const heard = ear.stop(), sound = shots[at].broll ? null : judgeTake(heard);
   stopCamera();   // sound plays back properly only once the microphone is off
   if (!blob.size) return trouble(Object.assign(new Error("Nothing was recorded. Film that one again."), { head: "That take is empty" }), () => line());
   state = "review";
-  latest = { blob, seconds, type };
+  latest = { blob, seconds, type, when: Date.now(), heard: heard ? `voice ${Math.round(heard.voice)} room ${Math.round(heard.room)}` : "" };
   URL.revokeObjectURL(url);
   url = URL.createObjectURL(blob);
   $("take").src = `${url}#t=0.05`;
-  $("take").classList.toggle("mirror", false);
-  $("take").dataset.mine = wasMine;
   hide("live", "controls", "clock");
   show("take", "play", "choose");
+  if (sound) note(sound.head, sound.sub, "bad"); else note("");
 }
 async function keep() {
   if (state !== "review") return;
@@ -171,6 +176,7 @@ async function keep() {
   takes[at] = latest;
   try { await store.put(at, latest); } catch (err) { console.error("store:", err); $("end").dataset.loose = "1"; }
   $("take").removeAttribute("src"); $("take").load();
+  post?.pump();
   next();
 }
 function next() {
@@ -192,15 +198,31 @@ function intro() {
   $("begin").textContent = done ? "Carry on" : "Start";
   page("intro");
 }
+// what the last page says: with Floy waiting for the clips, how far they are; without, just the clips
+function sending() {
+  if (state !== "end") return;
+  const real = takes.some((t) => t?.blob), s = post?.state, low = $("end").dataset.loose;
+  let head = "All filmed", about = low ? "Your phone is low on space, so save these before closing the page. Tap one to film it again." : "Tap one to film it again.";
+  if (!real) about = "Every shot was skipped.";
+  else if (s?.done) { head = "All done"; about = "Your clips are with Floy. You can close this page."; }
+  else if (s?.dead) about = "This link is too old to send clips. Save them to Photos instead.";
+  else if (s) { head = `Sending ${Math.min(s.sent + 1, s.of || 1)} of ${s.of || 1}`; about = s.stuck ? "No connection right now. It carries on by itself, so keep this page open." : "Keep this page open until it’s done."; }
+  $("end-head").textContent = head;
+  $("end-about").textContent = about;
+  const bar = Boolean(real && s && !s.done && !s.dead);
+  $("sent").hidden = !bar;
+  if (bar) $("sent").firstElementChild.style.width = `${Math.round(Math.min(1, (s.sent + s.part) / (s.of || 1)) * 100)}%`;
+  const mainSave = !post || s.dead;
+  $("save").classList.toggle("main", Boolean(mainSave));
+}
 let urls = [];
 function finish() {
   state = "end";
   stopCamera();
-  awake?.release?.().catch(() => {}); awake = null;
   urls.forEach((u) => URL.revokeObjectURL(u));
   urls = [];
   const real = takes.filter((t) => t?.blob);
-  $("end-about").textContent = real.length ? $("end").dataset.loose ? "Your phone is low on space, so save these before closing the page. Tap one to film it again." : "Tap one to film it again." : "Every shot was skipped.";
+  sending();
   $("takes").innerHTML = "";
   takes.forEach((t, i) => {
     const b = document.createElement("button"), label = document.createElement("span");
@@ -209,11 +231,12 @@ function finish() {
     if (t.blob) { const v = document.createElement("video"), u = URL.createObjectURL(t.blob); urls.push(u); v.muted = v.playsInline = true; v.preload = "metadata"; v.src = `${u}#t=0.05`; b.append(v); }
     label.textContent = t.blob ? `${i + 1}  ${clock(t.seconds)}` : `${i + 1}  Skipped`;
     b.append(label);
-    b.onclick = () => { at = i; stayAwake(); line(); };
+    b.onclick = () => { ear.wake(); at = i; stayAwake(); line(); };
     $("takes").append(b);
   });
   $("save").disabled = !real.length;
   page("end");
+  if (post) { stayAwake(); post.pump(); } else { awake?.release?.().catch(() => {}); awake = null; }
 }
 const files = () => takes.flatMap((t, i) => (t?.blob ? [new File([t.blob], `${title.replace(/[^\w -]+/g, "").trim().slice(0, 40) || "video"} ${String(i + 1).padStart(2, "0")}.${t.type.includes("webm") ? "webm" : "mp4"}`, { type: t.type })] : []));
 async function save() {
@@ -237,7 +260,7 @@ function trouble(err, again) {
   page("trouble");
 }
 
-$("begin").onclick = () => { stayAwake(); next(); };
+$("begin").onclick = () => { ear.wake(); stayAwake(); next(); };
 $("rec").onclick = film;
 $("flip").onclick = () => { if (state === "ready") line(side === "user" ? "environment" : "user"); };
 $("skip").onclick = () => { if (state !== "ready") return; takes[at] = { skipped: true }; store.put(at, takes[at]).catch(() => {}); next(); };
@@ -248,19 +271,20 @@ $("take").onplay = () => hide("play");
 $("take").onpause = $("take").onended = () => { if (state === "review") show("play"); };
 $("take").onclick = () => $("take").pause();
 $("save").onclick = save;
-$("fresh").onclick = async () => { if (!confirm("Delete these clips from this page and film everything again? Clips already in Photos stay there.")) return; await store.clear().catch(() => {}); takes = []; intro(); };
+$("fresh").onclick = async () => { if (!confirm("Delete these clips from this page and film everything again? Clips already in Photos stay there.")) return; await store.clear().catch(() => {}); takes.length = 0; post?.clear(); intro(); };
 $("t-again").onclick = () => retry?.();
 // the phone stops the camera while the page is away
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { if (state === "filming" && recorder.state === "recording") recorder.stop(); return; }
   if (state === "ready" || state === "counting") line(side);
-  if (awake && ["ready", "review"].includes(state)) stayAwake();
+  if (awake && ["ready", "review", "end"].includes(state)) stayAwake();
+  post?.pump();
 });
 addEventListener("hashchange", () => location.reload());
 
 async function open() {
   const code = location.hash.slice(1);
-  try { ({ title, shots } = await unpack(code)); } catch { return trouble(Object.assign(new Error("Open the link or scan the code from Floy again. Part of it is missing."), { head: "This link has no script" }), null); }
+  try { ({ title, shots, back } = await unpack(code)); } catch { return trouble(Object.assign(new Error("Open the link or scan the code from Floy again. Part of it is missing."), { head: "This link has no script" }), null); }
   if (!shots.length) return trouble(Object.assign(new Error("The script behind this link has nothing to film."), { head: "Nothing to film" }), null);
   document.title = title;
   id = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code)))].slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -269,6 +293,7 @@ async function open() {
     takes = await Promise.all(shots.map((_, i) => store.get(i)));
     store.tidy().catch(() => {});
   } catch (err) { console.error("store:", err); takes = []; }
+  if (back) { post = sender({ ...back, id, count: shots.length, takes, busy: () => state === "filming" || state === "counting", changed: sending }); post.pump(); }
   if (shots.every((_, i) => takes[i])) finish(); else intro();
 }
 open();

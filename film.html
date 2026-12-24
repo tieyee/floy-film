@@ -67,6 +67,8 @@
   #play svg { width: 30px; height: 30px; fill: currentColor; }
 
   /* everything filmed */
+  #sent { height: 6px; margin-top: 16px; border-radius: 3px; background: #ffffff24; overflow: hidden; }
+  #sent i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--violet); transition: width .3s; }
   #takes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   #takes button { position: relative; aspect-ratio: 9 / 16; border-radius: 8px; overflow: hidden; background: #1b1c23; padding: 0; text-align: left; }
   #takes video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
@@ -109,7 +111,7 @@
 </main>
 
 <main class="sheet" id="end" hidden>
-  <div><h1>All filmed</h1><p id="end-about"></p></div>
+  <div role="status"><h1 id="end-head">All filmed</h1><p id="end-about"></p><div id="sent" hidden><i></i></div></div>
   <div id="takes"></div>
   <div class="foot">
     <button type="button" class="big main" id="save">Save to Photos</button>

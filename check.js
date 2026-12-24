@@ -1,16 +1,16 @@
 // Is the person in frame, and is the light right? Runs on the phone; no picture leaves it.
-// Light rules (Taiyi, 24 Dec 2026): best = main light about 45 degrees from the side; fine = light behind the phone; never = light behind you.
+// Light rules: best = main light about 45 degrees from the side; fine = light behind the phone; never = light behind you.
 const V = "1.0.1", CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21`;
 const MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
 
 export const LIMITS = {
-  centre: 0.1,            // how far the face may sit from the middle, as a part of the width
+  centre: 0.13,           // how far the face may sit from the middle, as a part of the width
   eyes: [0.24, 0.45],     // height of the eyes in the frame: a third from the top, with room
   face: [0.2, 0.52],      // forehead to chin, as a part of the height
   dark: 55,               // face brightness, 0 to 255
   behind: 1.45,           // background this much brighter than the face: the light is behind
   side: 1.18,             // one side of the face this much brighter: the light is from that side
-  hard: 4.5,              // and this much is too hard (Taiyi’s good clips reach 3.2)
+  hard: 4.5,              // and this much is too hard (well-lit test clips reach 3.2)
 };
 
 let finder = null;

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#08070f">
+<title>Film your video</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<style>
+  :root { color-scheme: dark; --ink: #f7f7fa; --ink-2: #cbcdd8; --violet: #7459ff; --good: #5fd39a; --warn: #f2b13c; --rec: #ff3b4a; --dark: #08070f; --quiet: #2b2c37; --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px); }
+  * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; background: var(--dark); color: var(--ink); font: 400 17px/24px Geist, -apple-system, system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+  [hidden] { display: none !important; }
+  button { font: inherit; font-weight: 600; color: inherit; border: 0; cursor: pointer; touch-action: manipulation; }
+  button:focus-visible { outline: 3px solid #b3a5ff; outline-offset: 3px; }
+  button:disabled { opacity: .5; }
+  .big { min-height: 56px; border-radius: 12px; padding: 0 20px; background: var(--quiet); display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; }
+  .big.main { background: var(--violet); color: #fff; }
+  .bare { background: none; min-height: 48px; padding: 0 16px; color: var(--ink-2); font-weight: 500; }
+  svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* pages without the camera: before, after, and when something is wrong */
+  .sheet { min-height: 100dvh; padding: calc(var(--safe-t) + 32px) 24px calc(var(--safe-b) + 24px); max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+  .sheet h1 { font-size: 30px; line-height: 38px; font-weight: 600; text-wrap: balance; }
+  .sheet p { color: var(--ink-2); margin-top: 8px; }
+  .sheet .foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+  #plan { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  #plan li { padding: 12px 0; border-top: 1px solid #ffffff14; display: grid; grid-template-columns: 28px 1fr; }
+  #plan li:first-child { border-top: 0; }
+  #plan li.done span { color: #9497a5; } #plan li svg { width: 18px; height: 18px; margin-top: 3px; color: var(--good); }
+  #plan b { font-weight: 500; color: #9497a5; font-variant-numeric: tabular-nums; }
+
+  /* the camera */
+  #stage { position: fixed; inset: 0; overflow: hidden; background: #000; }
+  #stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #live.mirror { transform: scaleX(-1); }
+  #scrim, #floor { position: absolute; left: 0; right: 0; pointer-events: none; }
+  #scrim { top: 0; height: 264px; background: linear-gradient(180deg, rgba(5,5,10,.88) 45%, rgba(5,5,10,0)); }
+  #floor { bottom: 0; height: 320px; background: linear-gradient(0deg, rgba(5,5,10,.86) 40%, rgba(5,5,10,0)); }
+  #top { position: absolute; left: 0; right: 0; top: 0; padding: calc(var(--safe-t) + 12px) 20px 0; display: flex; flex-direction: column; gap: 12px; }
+  #steps { display: flex; gap: 4px; }
+  #steps i { flex: 1; height: 4px; border-radius: 2px; background: #ffffff47; transition: background .2s; }
+  #steps i.done { background: var(--ink); } #steps i.now { background: var(--violet); }
+  #words { text-align: center; font-weight: 600; font-size: 26px; line-height: 34px; text-wrap: balance; white-space: pre-line; text-shadow: 0 1px 6px #000a; }
+  #words.mid { font-size: 22px; line-height: 30px; } #words.small { font-size: 19px; line-height: 26px; }
+  #oval { position: absolute; left: 50%; top: 45%; width: min(70vw, 38vh); aspect-ratio: 142 / 196; transform: translate(-50%, -50%); border: 3px solid var(--tone, #ffffff80); border-radius: 50%; box-shadow: 0 0 0 2px #0006, inset 0 0 0 2px #0006; pointer-events: none; transition: border-color .2s; }
+  #thirds { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, transparent calc(33.33% - .5px), #ffffff4d 0 calc(33.33% + .5px), transparent 0 calc(66.66% - .5px), #ffffff4d 0 calc(66.66% + .5px), transparent 0), linear-gradient(180deg, transparent calc(33.33% - .5px), #ffffff4d 0 calc(33.33% + .5px), transparent 0 calc(66.66% - .5px), #ffffff4d 0 calc(66.66% + .5px), transparent 0); }
+  #bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 24px calc(var(--safe-b) + 28px); display: flex; flex-direction: column; align-items: center; gap: 20px; }
+  #note { width: 100%; max-width: 420px; padding: 12px; border-radius: 12px; background: #08070fd1; text-align: center; }
+  #note b { display: block; font-weight: 600; color: var(--tone, var(--ink)); }
+  #note span { display: block; font-size: 15px; line-height: 22px; color: var(--ink-2); }
+  #note span:empty { display: none; }
+  .good { --tone: var(--good); } .bad { --tone: var(--warn); }
+  #controls { width: 100%; max-width: 420px; display: grid; grid-template-columns: 1fr 76px 1fr; align-items: center; }
+  #rec { width: 76px; height: 76px; border-radius: 50%; border: 4px solid #fff; background: none; padding: 0; display: grid; place-items: center; }
+  #rec i { width: 58px; height: 58px; border-radius: 29px; background: var(--rec); transition: width .15s, height .15s, border-radius .15s; }
+  .filming #rec i { width: 30px; height: 30px; border-radius: 8px; }
+  #flip { justify-self: end; width: 52px; height: 52px; border-radius: 26px; background: #08070fb3; display: grid; place-items: center; }
+  #skip { justify-self: start; color: var(--ink); text-shadow: 0 1px 4px #000; padding: 0 8px; }
+  #clock { display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 600; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px #000; }
+  #clock::before { content: ""; width: 10px; height: 10px; border-radius: 5px; background: var(--rec); }
+  #count { position: absolute; inset: 0; display: grid; place-items: center; font-size: 140px; line-height: 1; font-weight: 600; text-shadow: 0 4px 24px #000c; pointer-events: none; }
+  #choose { width: 100%; max-width: 420px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  #play { position: absolute; left: 50%; top: 52%; transform: translate(-50%, -50%); width: 68px; height: 68px; border-radius: 34px; background: #08070f9e; display: grid; place-items: center; padding: 0 0 0 4px; }
+  #play svg { width: 30px; height: 30px; fill: currentColor; }
+
+  /* everything filmed */
+  #takes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  #takes button { position: relative; aspect-ratio: 9 / 16; border-radius: 8px; overflow: hidden; background: #1b1c23; padding: 0; text-align: left; }
+  #takes video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+  #takes span { position: absolute; left: 0; right: 0; bottom: 0; padding: 20px 8px 8px; font-size: 14px; line-height: 18px; font-weight: 500; background: linear-gradient(0deg, #000c, #0000); }
+  @media (max-height: 640px) { #oval { width: min(60vw, 36vh); } #bottom { gap: 12px; padding-bottom: calc(var(--safe-b) + 16px); } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main class="sheet" id="intro" hidden>
+  <div><h1 id="title"></h1><p id="about"></p></div>
+  <ol id="plan"></ol>
+  <div class="foot">
+    <button type="button" class="big main" id="begin">Start</button>
+  </div>
+</main>
+
+<main id="stage" hidden>
+  <video id="live" playsinline muted autoplay></video>
+  <video id="take" playsinline preload="auto" hidden></video>
+  <div id="thirds" hidden></div>
+  <div id="scrim"></div><div id="floor"></div>
+  <div id="oval" hidden></div>
+  <div id="top"><div id="steps" role="img"></div><p id="words"></p></div>
+  <button type="button" id="play" aria-label="Play the take" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg></button>
+  <div id="count" aria-live="assertive" hidden></div>
+  <div id="bottom">
+    <div id="note" role="status" hidden><b></b><span></span></div>
+    <div id="clock" hidden>0:00</div>
+    <div id="controls">
+      <button type="button" class="bare" id="skip" hidden>Skip</button><span id="gap"></span>
+      <button type="button" id="rec" aria-label="Film"><i></i></button>
+      <button type="button" id="flip" aria-label="Switch camera" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/></svg></button>
+    </div>
+    <div id="choose" hidden>
+      <button type="button" class="big" id="redo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Redo</button>
+      <button type="button" class="big main" id="keep"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Keep</button>
+    </div>
+  </div>
+</main>
+
+<main class="sheet" id="end" hidden>
+  <div><h1>All filmed</h1><p id="end-about"></p></div>
+  <div id="takes"></div>
+  <div class="foot">
+    <button type="button" class="big main" id="save">Save to Photos</button>
+    <button type="button" class="bare" id="fresh">Film it all again</button>
+  </div>
+</main>
+
+<main class="sheet" id="trouble" hidden>
+  <div><h1 id="t-head"></h1><p id="t-text"></p></div>
+  <div class="foot"><button type="button" class="big main" id="t-again">Try again</button></div>
+</main>
+<script type="module" src="./film.js"></script>
+</body>
+</html>

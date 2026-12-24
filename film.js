@@ -10,7 +10,7 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const TYPES = ["video/mp4;codecs=avc1.64002A,mp4a.40.2", "video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"];
 
-let id = "", shots = [], title = "", takes = [], back = null, post = null;   // takes[i] = { blob, seconds, type, when, heard } or { skipped }
+let id = "", shots = [], title = "", why = "", takes = [], back = null, post = null;   // takes[i] = { blob, seconds, type, when, heard } or { skipped }
 const ear = listener();
 let at = 0, state = "", side = "user", stream = null, recorder = null, latest = null, url = "", started = 0, ticker = 0, awake = null;
 
@@ -20,7 +20,7 @@ async function unpack(code) {
   if (!m) throw new Error("no script");
   const bytes = Uint8Array.from(atob(m[1].replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
   const d = JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text());
-  return { back: Array.isArray(d.u) && /^[\w-]{20,}$/.test(d.u[0]) ? { base: `https://script.google.com/macros/s/${d.u[0]}/exec`, key: String(d.u[1]) } : null, title: String(d.t || "Your video"), shots: (d.s || []).map((s) => (s[0] === "b" ? { broll: true, text: String(s[1]), seconds: Number(s[2]) || 5, me: Boolean(s[3]) } : { text: String(s[1]) })).filter((s) => s.text) };
+  return { back: Array.isArray(d.u) && /^[\w-]{20,}$/.test(d.u[0]) ? { base: `https://script.google.com/macros/s/${d.u[0]}/exec`, key: String(d.u[1]) } : null, title: String(d.t || "Your video"), why: String(d.w || "").slice(0, 200), shots: (d.s || []).map((s) => (s[0] === "b" ? { broll: true, text: String(s[1]), seconds: Number(s[2]) || 5, me: Boolean(s[3]) } : { text: String(s[1]) })).filter((s) => s.text) };
 }
 
 // ---------- kept takes, on this phone until they are saved ----------
@@ -192,6 +192,8 @@ function intro() {
   const done = takes.filter(Boolean).length, words = shots.filter((s) => !s.broll).reduce((n, s) => n + s.text.split(/\s+/).length, 0);
   const about = Math.max(1, Math.round((words / 2.5 + shots.reduce((n, s) => n + (s.seconds || 0), 0)) / 60));
   $("title").textContent = title;
+  $("why").textContent = why && `Why this video: ${why}`;
+  $("why").hidden = !why;
   $("about").textContent = done ? `${done} of ${shots.length} shots filmed.` : `${shots.length} ${shots.length === 1 ? "shot" : "shots"}, about ${about} ${about === 1 ? "minute" : "minutes"} of video. Stand your phone up at eye level.`;
   $("plan").innerHTML = "";
   shots.forEach((s, i) => { const li = document.createElement("li"), b = document.createElement("b"), t = document.createElement("span"); if (takes[i]) { li.className = "done"; b.innerHTML = '<svg viewBox="0 0 24 24" role="img" aria-label="Filmed"><path d="M20 6 9 17l-5-5"/></svg>'; } else b.textContent = i + 1; t.textContent = s.text.replace(/\n/g, " "); li.append(b, t); $("plan").append(li); });
@@ -284,7 +286,7 @@ addEventListener("hashchange", () => location.reload());
 
 async function open() {
   const code = location.hash.slice(1);
-  try { ({ title, shots, back } = await unpack(code)); } catch { return trouble(Object.assign(new Error("Open the link or scan the code from Floy again. Part of it is missing."), { head: "This link has no script" }), null); }
+  try { ({ title, why, shots, back } = await unpack(code)); } catch { return trouble(Object.assign(new Error("Open the link or scan the code from Floy again. Part of it is missing."), { head: "This link has no script" }), null); }
   if (!shots.length) return trouble(Object.assign(new Error("The script behind this link has nothing to film."), { head: "Nothing to film" }), null);
   document.title = title;
   id = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code)))].slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");

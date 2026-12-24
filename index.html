@@ -16,6 +16,12 @@
   #top { position: absolute; inset: 0 0 auto; padding: calc(env(safe-area-inset-top) + 14px) 20px 48px; background: linear-gradient(#000c 40%, #0000); text-align: center; }
   #lines { font-size: 22px; font-weight: 700; line-height: 1.3; text-shadow: 0 1px 4px #000; min-height: 2.6em; }
   #info { font-size: 13px; color: #c9c6d6; margin-top: 8px; }
+  #oval { position: absolute; left: 50%; top: 44%; width: min(72vw, 40vh); aspect-ratio: 3 / 4.1; transform: translate(-50%, -50%); border: 3px solid var(--tone, #ffffff66); border-radius: 50%; pointer-events: none; transition: border-color .2s; }
+  #verdict { position: absolute; left: 20px; right: 20px; bottom: calc(env(safe-area-inset-bottom) + 124px); padding: 12px; border-radius: 12px; background: #08070fd9; text-align: center; }
+  #verdict b { display: block; font-size: 20px; line-height: 28px; font-weight: 600; color: var(--tone, #fff); }
+  #verdict span { color: #cbcdd8; }
+  .good { --tone: #5fd39a; } .bad { --tone: #f2b13c; }
+  .on-air #oval, .on-air #verdict { display: none; }
   #count { position: absolute; inset: 0; display: grid; place-items: center; font-size: 120px; font-weight: 800; text-shadow: 0 2px 16px #000; pointer-events: none; }
   #bottom { position: absolute; inset: auto 0 0; padding: 40px 20px calc(env(safe-area-inset-bottom) + 20px); background: linear-gradient(#0000, #000c 45%); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; }
   button, a.btn { font: inherit; font-weight: 600; color: inherit; background: #ffffff1f; border: 0; border-radius: 8px; min-height: 44px; padding: 0 16px; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
@@ -40,9 +46,11 @@
     <p id="lines"></p>
     <p id="info">Starting the camera…</p>
   </div>
+  <div id="oval" aria-hidden="true"></div>
+  <div id="verdict" role="status"><b id="v-head">Getting the check ready…</b><span id="v-sub"></span></div>
   <div id="count" hidden></div>
   <div id="bottom">
-    <button id="quality" type="button">1080p</button>
+    <button id="quality" type="button">4K</button>
     <button id="rec" type="button" aria-label="Record" disabled></button>
     <span id="clock">0:00</span>
   </div>
@@ -75,7 +83,7 @@ const QUALITY = {
 };
 const TYPES = ["video/mp4;codecs=avc1.64002A,mp4a.40.2", "video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"];
 
-let quality = "1080p", stream = null, recorder = null, chunks = [], started = 0, ticker = 0, pair = 0, file = null, url = "", counting = false;
+let quality = "4K", stream = null, recorder = null, chunks = [], started = 0, ticker = 0, pair = 0, file = null, url = "", counting = false, checked = null;
 
 const showPair = () => { $("lines").innerHTML = PAIRS[pair].join("<br>"); };
 
@@ -91,6 +99,28 @@ function describe() {
   const fps = Math.round(t.getSettings().frameRate || 0);
   $("info").textContent = `Camera gives ${v.videoWidth} × ${v.videoHeight}${fps ? ` at ${fps} fps` : ""}. Hold the phone upright.`;
 }
+
+// ---------- framing and light ----------
+let check = null, looking = 0, last = null, lastHead = "", numbers = null, tookMs = 0;
+import("./check.js").then(async (m) => { await m.loadChecker(); check = m; }).catch((err) => { $("v-head").textContent = "The check didn’t load"; $("v-sub").textContent = `You can still film. (${err.message})`; });
+function look() {
+  const v = $("live");
+  if (!check || !v.videoWidth || v.paused || recorder?.state === "recording" || $("stage").hidden) return;
+  const t0 = performance.now();
+  try { numbers = check.measure(v, v.videoWidth, v.videoHeight); } catch (err) { $("v-head").textContent = "The check stopped"; $("v-sub").textContent = err.message; clearInterval(looking); return; }
+  tookMs = Math.round(performance.now() - t0);
+  const j = check.judge(numbers);
+  // the same answer twice before it is shown, so it doesn't flicker
+  if (j.head === lastHead && j.head !== last?.head) {
+    last = j;
+    $("v-head").textContent = j.head;
+    $("v-sub").textContent = j.sub;
+    $("stage").classList.toggle("good", j.ok);
+    $("stage").classList.toggle("bad", !j.ok);
+  }
+  lastHead = j.head;
+}
+looking = setInterval(look, 300);
 
 async function start() {
   $("error").hidden = true;
@@ -127,12 +157,16 @@ async function record() {
   if (counting) return;
   if (recorder?.state === "recording") return recorder.stop();
   $("quality").disabled = true;
+  const was = last && { said: last.head, m: numbers };
+  $("stage").classList.add("on-air");
   await countdown();
+  checked = was;
   const mimeType = TYPES.find((t) => MediaRecorder.isTypeSupported(t));
   try {
     recorder = new MediaRecorder(stream, { ...(mimeType && { mimeType }), videoBitsPerSecond: QUALITY[quality].bits, audioBitsPerSecond: 192000 });
   } catch (err) {
     $("quality").disabled = false;
+    $("stage").classList.remove("on-air");
     return fail(`Recording didn't start (${err.message}).`);
   }
   chunks = [];
@@ -154,6 +188,7 @@ function finish() {
   $("rec").classList.remove("on");
   $("rec").setAttribute("aria-label", "Record");
   $("clock").textContent = "0:00";
+  $("stage").classList.remove("on-air");
   $("quality").disabled = false;
   const type = (recorder.mimeType || chunks[0]?.type || "video/mp4").split(";")[0];
   const blob = new Blob(chunks, { type });
@@ -164,6 +199,9 @@ function finish() {
 
   const mb = blob.size / 1e6, fps = Math.round(stream.getVideoTracks()[0]?.getSettings().frameRate || 0);
   const rows = {
+    Check: checked?.said || "none",
+    Light: checked?.m ? `face ${Math.round(checked.m.face)}, room ${Math.round(checked.m.room)}, sides ${checked.m.side.toFixed(2)} from the ${checked.m.from}` : "no face",
+    Place: checked?.m ? `middle ${checked.m.x.toFixed(2)}, eyes ${checked.m.eyes.toFixed(2)}, size ${checked.m.size.toFixed(2)}, took ${tookMs} ms` : "no face",
     Asked: quality,
     Saved: "reading…",
     "Frame rate": fps ? `${fps} fps` : "unknown",
